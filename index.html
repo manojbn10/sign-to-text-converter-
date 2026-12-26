@@ -38,6 +38,7 @@ nav button[aria-pressed=true]{background:#2b3054;color:var(--main)}
 <input id="label" placeholder="Word, e.g. Hello" aria-label="Word for the sign">
 <div class="row"><button id="rec">Record</button><button id="reset" class="alt">Delete all</button></div>
 <div class="row"><button id="add" class="alt">📷 Add photos</button></div>
+<div class="row"><button id="export" class="alt">⬇️ Save signs for all phones</button></div>
 <input id="photos" type="file" accept="image/*" multiple hidden>
 <p id="list"></p></div>
 <nav><button id="t1" aria-pressed="true">💬 Translate</button><button id="t2" aria-pressed="false">✋ Teach</button></nav>
@@ -59,9 +60,12 @@ const $ = id => document.getElementById(id);
 let data = JSON.parse(localStorage.getItem("signs2") || "[]");
 let hand = null, candidate = "", since = 0, added = false;
 
+// signs.json on the website is shared by every phone; words taught here override it
+let shared = [];
+const all = () => [...shared.filter(x => !data.some(d => d.l === x.l)), ...data];
 function showList(){
   const n = {};
-  data.forEach(d => n[d.l] = (n[d.l] || 0) + 1);
+  all().forEach(d => n[d.l] = (n[d.l] || 0) + 1);
   $("list").textContent = Object.entries(n).map(([l,c]) => `${l}: ${c}`).join(", ") || "No signs yet.";
 }
 
@@ -75,7 +79,7 @@ function features(raw, w, h){
 
 // Nearest neighbours: compare with saved samples
 function predict(f){
-  const near = data.map(d => ({l:d.l, d:Math.hypot(...d.f.map((x,i) => x-f[i]))}))
+  const near = all().map(d => ({l:d.l, d:Math.hypot(...d.f.map((x,i) => x-f[i]))}))
     .sort((a,b) => a.d-b.d).slice(0,5);
   if(!near.length || near[0].d > 1.2) return "";
   const votes = {};
@@ -110,6 +114,14 @@ $("reset").onclick = () => { data = []; localStorage.removeItem("signs2"); showL
 $("clear").onclick = () => $("text").textContent = "";
 $("speak").onclick = () => say($("text").textContent);
 showList();
+fetch("signs.json", {cache:"no-store"}).then(r => r.ok ? r.json() : [])
+  .then(j => { shared = j; showList(); }).catch(() => {});
+$("export").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(all())], {type:"application/json"}));
+  a.download = "signs.json";
+  a.click();
+};
 
 try{
   const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
