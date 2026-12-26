@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign to text and speech</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef4f3;--fg:#12302e;--box:#fff;--main:#0b6e66}
+@media(prefers-color-scheme:dark){:root{--bg:#0f2322;--fg:#e4f2f0;--box:#173331;--main:#35b5a9}}
+body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:40rem;margin:auto;padding:1rem}
+video{width:100%;border-radius:12px;transform:scaleX(-1);background:#000}
+button,input{font:inherit;padding:.6rem .8rem;border-radius:8px;border:1px solid var(--main);margin:.2rem 0}
+button{background:var(--main);color:var(--bg)}
+input{background:var(--box);color:var(--fg)}
+#text{background:var(--box);border-radius:12px;padding:1rem;min-height:3rem;font-size:1.6rem}
+</style>
+</head>
+<body>
+<h1>Sign to text and speech</h1>
+<video id="cam" autoplay playsinline muted></video>
+<p id="status" role="status">Loading…</p>
+<div id="text" aria-live="polite"></div>
+<button id="speak">Speak</button> <button id="clear">Clear text</button>
+<h2>Teach a sign</h2>
+<p>Type a word, show the sign, then tap Record 8–10 times, moving your hand slightly each time. Teach at least two signs.</p>
+<input id="label" placeholder="Word, e.g. Hello">
+<button id="rec">Record</button> <button id="reset">Delete all signs</button>
+<p id="list"></p>
+
+<script type="module">
+import {HandLandmarker, FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const $ = id => document.getElementById(id);
+let data = JSON.parse(localStorage.getItem("signs") || "[]");
+let hand = null, candidate = "", since = 0, added = false;
+
+function showList(){
+  const n = {};
+  data.forEach(d => n[d.l] = (n[d.l] || 0) + 1);
+  $("list").textContent = Object.entries(n).map(([l,c]) => `${l}: ${c}`).join(", ") || "No signs yet.";
+}
+
+// Points relative to the wrist and scaled, so position and distance do not matter
+function features(p){
+  const v = p.flatMap(q => [q.x-p[0].x, q.y-p[0].y, q.z-p[0].z]);
+  const s = Math.max(...v.map(Math.abs)) || 1;
+  return v.map(x => x/s);
+}
+
+// Nearest neighbours: compare with saved samples
+function predict(f){
+  const near = data.map(d => ({l:d.l, d:Math.hypot(...d.f.map((x,i) => x-f[i]))}))
+    .sort((a,b) => a.d-b.d).slice(0,5);
+  if(!near.length || near[0].d > 1.2) return "";
+  const votes = {};
+  near.forEach(n => votes[n.l] = (votes[n.l] || 0) + 1);
+  return Object.keys(votes).sort((a,b) => votes[b]-votes[a])[0];
+}
+
+const say = t => speechSynthesis.speak(new SpeechSynthesisUtterance(t));
+
+$("rec").onclick = () => {
+  const l = $("label").value.trim();
+  if(!l || !hand){ $("status").textContent = "Type a word and show your hand."; return; }
+  data.push({l, f:hand});
+  localStorage.setItem("signs", JSON.stringify(data));
+  showList();
+};
+$("reset").onclick = () => { data = []; localStorage.removeItem("signs"); showList(); };
+$("clear").onclick = () => $("text").textContent = "";
+$("speak").onclick = () => say($("text").textContent);
+showList();
+
+try{
+  const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  const model = await HandLandmarker.createFromOptions(files, {
+    baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"},
+    runningMode:"VIDEO", numHands:1
+  });
+  const cam = $("cam");
+  cam.srcObject = await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}});
+  await cam.play();
+  (function loop(){
+    const points = model.detectForVideo(cam, performance.now()).landmarks[0];
+    hand = points ? features(points) : null;
+    const word = hand ? predict(hand) : "";
+    $("status").textContent = !hand ? "Show your hand." : word ? "Seeing: " + word : "Hand found.";
+    if(word !== candidate){ candidate = word; since = Date.now(); added = false; }
+    else if(word && !added && Date.now()-since > 1000){
+      $("text").textContent += word + " ";
+      say(word);
+      added = true;
+    }
+    requestAnimationFrame(loop);
+  })();
+}catch(e){
+  $("status").textContent = "Could not start. Allow camera access, check internet, and open over https or localhost. " + e.message;
+}
+</script>
+</body>
+</html>
