@@ -85,12 +85,26 @@ function predict(f){
 
 const say = t => speechSynthesis.speak(new SpeechSynthesisUtterance(t));
 
-$("rec").onclick = () => {
-  const l = $("label").value.trim();
-  if(!l || !hand){ $("status").textContent = "Type a word and show your hand."; return; }
-  data.push({l, f:hand});
+let busy = false;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+$("rec").onclick = async () => {
+  const l = $("label").value.trim(), b = $("rec");
+  if(busy) return;
+  if(!l){ b.textContent = "Type a word first"; await wait(1500); b.textContent = "Record"; return; }
+  busy = true;
+  $("label").blur();
+  for(let i = 3; i > 0; i--){ b.textContent = `Show sign… ${i}`; await wait(1000); }
+  let n = 0;
+  for(let i = 0; i < 40 && n < 15; i++){
+    if(hand){ data.push({l, f:hand}); n++; b.textContent = `Recording ${n}/15`; }
+    await wait(250);
+  }
   localStorage.setItem("signs2", JSON.stringify(data));
   showList();
+  b.textContent = n ? `Saved ${n} ✓` : "No hand seen";
+  await wait(2000);
+  b.textContent = "Record";
+  busy = false;
 };
 $("reset").onclick = () => { data = []; localStorage.removeItem("signs2"); showList(); };
 $("clear").onclick = () => $("text").textContent = "";
@@ -135,7 +149,7 @@ try{
     const word = hand ? predict(hand) : "";
     $("status").textContent = !hand ? "Show your hand." : word ? "Seeing: " + word : "Hand found.";
     if(word !== candidate){ candidate = word; since = Date.now(); added = false; }
-    else if(word && !added && Date.now()-since > 1000){
+    else if(!busy && word && !added && Date.now()-since > 1000){
       $("text").textContent += word + " ";
       say(word);
       added = true;
