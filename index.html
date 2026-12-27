@@ -23,7 +23,8 @@ button,input{font:inherit;min-height:3rem;border-radius:99px;border:0;padding:0 
 button{flex:1;background:var(--main);color:var(--on);font-weight:700}
 button.alt{background:#2b3054;color:var(--fg)}
 input{width:100%;background:var(--bg);color:var(--fg)}
-#list{margin:.6rem 0 0;max-height:3rem;overflow-y:auto}
+#list{margin:.6rem 0 0;max-height:6.5rem;overflow-y:auto;display:flex;flex-wrap:wrap;gap:.4rem}
+#list button{flex:none;min-height:2.5rem;background:#2b3054;color:var(--fg);font-weight:400}
 nav{display:flex;gap:.5rem;padding:.4rem .6rem calc(.6rem + env(safe-area-inset-bottom))}
 nav button{background:none;color:var(--fg)}
 nav button[aria-pressed=true]{background:#2b3054;color:var(--main)}
@@ -58,15 +59,35 @@ import {HandLandmarker, FilesetResolver} from "https://cdn.jsdelivr.net/npm/@med
 
 const $ = id => document.getElementById(id);
 let data = JSON.parse(localStorage.getItem("signs2") || "[]");
-let hand = null, candidate = "", since = 0, added = false;
+data = data.filter(d => !d.s); // drop fixed-length samples from the last version
+let hand = null;
 
 // signs.json on the website is shared by every phone; words taught here override it
 let shared = [];
-const all = () => [...shared.filter(x => !data.some(d => d.l === x.l)), ...data];
+let gone = JSON.parse(localStorage.getItem("gone2") || "[]");
+const all = () => [...shared.filter(x => !gone.includes(x.l) && !data.some(d => d.l === x.l)), ...data];
+function save(){
+  try{
+    localStorage.setItem("signs2", JSON.stringify(data));
+    localStorage.setItem("gone2", JSON.stringify(gone));
+  }catch(e){ $("status").textContent = "Phone storage is full. Delete some words."; }
+}
 function showList(){
   const n = {};
   all().forEach(d => n[d.l] = (n[d.l] || 0) + 1);
-  $("list").textContent = Object.entries(n).map(([l,c]) => `${l}: ${c}`).join(", ") || "No signs yet.";
+  $("list").textContent = Object.keys(n).length ? "" : "No signs yet.";
+  for(const [l,c] of Object.entries(n)){
+    const b = document.createElement("button");
+    b.textContent = `${l}: ${c}  ✕`;
+    b.setAttribute("aria-label", "Delete " + l);
+    b.onclick = () => {
+      if(busy || !confirm(`Delete "${l}"?`)) return;
+      data = data.filter(d => d.l !== l);
+      if(!gone.includes(l)) gone.push(l);
+      save(); showList();
+    };
+    $("list").append(b);
+  }
 }
 
 // Points relative to the wrist and scaled, so position and distance do not matter
@@ -77,13 +98,82 @@ function features(raw, w, h){
   return v.map(x => x/s);
 }
 
-// Nearest neighbours: compare with saved samples
-function predict(f){
-  const near = all().map(d => ({l:d.l, d:Math.hypot(...d.f.map((x,i) => x-f[i]))}))
+// A movement starts when the hand changes and ends after it rests for REST ms.
+// REST is long enough that a short pause in the middle (a held fist) does not end it.
+const STEPS = 24, REST = 1000, MAX = 5000;
+let buffer = [], move = null, lastMoved = 0, restFrom = 0, answered = false, capture = null;
+function frameOf(points, w, h){
+  return {t:performance.now(), f:features(points, w, h), x:points[0].x*w, y:points[0].y*h,
+    size:Math.hypot((points[9].x-points[0].x)*w, (points[9].y-points[0].y)*h) || 1};
+}
+const changed = (a,b) => Math.hypot(...a.f.map((v,i) => v-b.f[i])) > .4 || Math.hypot(a.x-b.x, a.y-b.y)/a.size > .25;
+
+// Feed every camera frame here (null = no hand). finish() runs once per sign.
+function track(q, now){
+  if(q){
+    buffer.push(q);
+    while(now - buffer[0].t > 1000) buffer.shift();
+    const before = buffer.findLast(o => now - o.t >= 200);
+    const moving = before && changed(q, before);
+    if(!before) restFrom = now;
+    if(moving){
+      if(!move) move = buffer.filter(o => now - o.t <= 400);
+      else move.push(q);
+      lastMoved = restFrom = now;
+      answered = true;
+    }else if(move) move.push(q);
+  }
+  const lost = !q && buffer.length && now - buffer.at(-1).t > 500;
+  if(move && (now - lastMoved > REST || lost || now - move[0].t > MAX)){
+    const frames = move.filter(o => o.t <= lastMoved + 200);
+    move = null;
+    if(frames.length >= 6) finish(frames, true);
+  }else if(!move && !answered && q && now - restFrom > REST && buffer.length > 5){
+    answered = true;
+    finish(buffer.slice(), false);
+  }
+  if(lost){ buffer = []; answered = false; }
+}
+
+function finish(frames, moving){
+  const seq = sequence(frames);
+  if(capture){ capture(seq, moving); return; }
+  if(busy) return;
+  const word = predict(seq, moving);
+  if(word){ $("text").textContent += word + " "; say(word); }
+}
+
+function sequence(frames){
+  const size = frames.reduce((a,q) => a+q.size, 0) / frames.length;
+  const first = frames[0], t0 = first.t, len = frames.at(-1).t - t0;
+  return Array.from({length:STEPS}, (_,i) => {
+    const t = t0 + len*i/(STEPS-1);
+    const q = frames.find(q => q.t >= t) || frames.at(-1);
+    return [...q.f, (q.x-first.x)/size, (q.y-first.y)/size].map(v => Math.round(v*1000)/1000);
+  });
+}
+const gap = (a,b) => { let t = 0; for(let i = 0; i < 65; i++) t += (a[i]-b[i])**2; return Math.sqrt(t); };
+
+// Time warping: the same movement done a bit faster or slower still matches
+function warp(a, b){
+  let prev = [0, ...Array(STEPS).fill(Infinity)];
+  for(const x of a){
+    const row = [Infinity];
+    for(let j = 0; j < STEPS; j++) row.push(gap(x, b[j]) + Math.min(prev[j], prev[j+1], row[j]));
+    prev = row;
+  }
+  return prev[STEPS] / STEPS;
+}
+
+// Nearest neighbours. Old still samples (f) only count while the hand is still.
+function predict(seq, moving){
+  const now = [...seq.at(-1).slice(0,63), 0, 0];
+  const near = all().filter(d => d.m || (d.f && !moving))
+    .map(d => ({l:d.l, d:d.m ? warp(seq, d.m) : gap(now, [...d.f, 0, 0])}))
     .sort((a,b) => a.d-b.d).slice(0,5);
   if(!near.length || near[0].d > 1.2) return "";
   const votes = {};
-  near.forEach(n => votes[n.l] = (votes[n.l] || 0) + 1);
+  near.filter(n => n.d <= 1.2).forEach(n => votes[n.l] = (votes[n.l] || 0) + 1/(n.d+.1));
   return Object.keys(votes).sort((a,b) => votes[b]-votes[a])[0];
 }
 
@@ -98,19 +188,29 @@ $("rec").onclick = async () => {
   busy = true;
   $("label").blur();
   for(let i = 3; i > 0; i--){ b.textContent = `Show sign… ${i}`; await wait(1000); }
-  let n = 0;
-  for(let i = 0; i < 40 && n < 15; i++){
-    if(hand){ data.push({l, f:hand}); n++; b.textContent = `Recording ${n}/15`; }
-    await wait(250);
+  let n = 0, moved = null;
+  for(let i = 1; i <= 10; i++){
+    b.textContent = `Hold still ${i}/10`;
+    for(let k = 0; k < 60 && !(hand && !move && performance.now() - restFrom > 500); k++) await wait(100);
+    if(!hand) break;
+    answered = true;
+    b.textContent = `Do the sign ${i}/10`;
+    const got = await new Promise(done => {
+      // the first sample decides whether this word is a movement or a still pose
+      const stop = setTimeout(() => done(moved || !hand ? null : sequence(buffer)), moved ? 8000 : 4000);
+      capture = (seq, moving) => { if(moving){ moved = true; clearTimeout(stop); done(seq); } };
+    });
+    capture = null;
+    if(got){ data.push({l, m:got}); n++; }
   }
-  localStorage.setItem("signs2", JSON.stringify(data));
+  save();
   showList();
   b.textContent = n ? `Saved ${n} ✓` : "No hand seen";
   await wait(2000);
   b.textContent = "Record";
   busy = false;
 };
-$("reset").onclick = () => { data = []; localStorage.removeItem("signs2"); showList(); };
+$("reset").onclick = () => { if(busy || !confirm("Delete all words taught on this phone?")) return; data = []; gone = []; save(); showList(); };
 $("clear").onclick = () => $("text").textContent = "";
 $("speak").onclick = () => say($("text").textContent);
 showList();
@@ -147,9 +247,9 @@ try{
         if(p){ data.push({l, f:features(p, img.width, img.height)}); ok++; }
       }catch(err){}
     }
-    localStorage.setItem("signs2", JSON.stringify(data));
+    save();
     showList();
-    $("list").textContent = `Added ${ok} of ${chosen.length} photos. ` + $("list").textContent;
+    $("status").textContent = `Added ${ok} of ${chosen.length} photos.`;
     e.target.value = "";
   };
   const cam = $("cam");
@@ -157,15 +257,10 @@ try{
   await cam.play();
   (function loop(){
     const points = model.detectForVideo(cam, performance.now()).landmarks[0];
-    hand = points ? features(points, cam.videoWidth, cam.videoHeight) : null;
-    const word = hand ? predict(hand) : "";
-    $("status").textContent = !hand ? "Show your hand." : word ? "Seeing: " + word : "Hand found.";
-    if(word !== candidate){ candidate = word; since = Date.now(); added = false; }
-    else if(!busy && word && !added && Date.now()-since > 1000){
-      $("text").textContent += word + " ";
-      say(word);
-      added = true;
-    }
+    const now = performance.now();
+    hand = !!points;
+    track(points ? frameOf(points, cam.videoWidth, cam.videoHeight) : null, now);
+    $("status").textContent = move ? "Watching your movement…" : hand ? "Hand found." : "Show your hand.";
     requestAnimationFrame(loop);
   })();
 }catch(e){
