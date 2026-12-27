@@ -3,55 +3,86 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0e1020">
+<meta name="theme-color" content="#f4f0fa">
 <link rel="manifest" href="manifest.json">
 <title>Sign to text and speech</title>
 <style>
-:root{color-scheme:dark;--bg:#0e1020;--box:#1a1e36;--fg:#f0f2ff;--main:#8b7cff;--on:#0e1020}
+:root{color-scheme:light;--bg:#f4f0fa;--card:#fff;--soft:#e8defa;--fg:#1c1533;--main:#43227f;--on:#fff}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;height:100dvh;display:flex;flex-direction:column;max-width:34rem;margin-inline:auto;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}
-header{padding:.8rem 1rem;font-size:1.25rem;font-weight:700}
-.cam{position:relative;flex:1;min-height:0;margin:0 .6rem;border-radius:24px;overflow:hidden;background:#000}
-video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
-#status{position:absolute;top:.6rem;left:50%;translate:-50%;margin:0;white-space:nowrap;max-width:95%;overflow:hidden;text-overflow:ellipsis;background:#000b;color:#fff;padding:.35rem .9rem;border-radius:99px}
-.panel{background:var(--box);border-radius:24px;margin:.6rem;padding:.9rem}
-#text{height:3.2rem;overflow-y:auto;font-size:1.7rem;font-weight:700}
-#text:empty::before{content:"Your words appear here";font-size:1rem;font-weight:400;opacity:.6}
-.row{display:flex;gap:.5rem;margin-top:.6rem}
-button,input{font:inherit;min-height:3rem;border-radius:99px;border:0;padding:0 1rem}
-button{flex:1;background:var(--main);color:var(--on);font-weight:700}
-button.alt{background:#2b3054;color:var(--fg)}
+body{margin:0 auto;max-width:34rem;min-height:100dvh;padding:0 .9rem 7rem;color:var(--fg);font-family:system-ui,sans-serif;background:radial-gradient(circle at 100% 0,#c9b8ee 0 9rem,#ddd1f5 9.1rem 14rem,transparent 14.1rem),radial-gradient(circle at 0 100%,#d5c6f3 0 10rem,transparent 10.1rem),var(--bg)}
+header{display:flex;justify-content:space-between;align-items:flex-start;padding:1.4rem .2rem 1rem}
+h1{margin:0;font-size:2.3rem;line-height:1.05;letter-spacing:-.02em}
+h1 b{color:var(--main)}
+header p{margin:.5rem 0 0;opacity:.75}
+h2{margin:0;font-size:1.1rem}
+button,input{font:inherit;min-height:3rem;border:0;border-radius:99px;padding:0 1.1rem}
+button{flex:1;background:linear-gradient(135deg,#5b35a8,#2c1458);color:var(--on);font-weight:700;box-shadow:0 8px 18px #43227f40}
+button:disabled{opacity:.55}
+button:active{filter:brightness(1.2)}
+button:focus-visible,input:focus-visible{outline:3px solid #8a63d8;outline-offset:2px}
+button.alt{background:var(--soft);color:var(--fg);box-shadow:none}
 input{width:100%;background:var(--bg);color:var(--fg)}
-#list{margin:.6rem 0 0;max-height:6.5rem;overflow-y:auto;display:flex;flex-wrap:wrap;gap:.4rem}
-#list button{flex:none;min-height:2.5rem;background:#2b3054;color:var(--fg);font-weight:400}
-nav{display:flex;gap:.5rem;padding:.4rem .6rem calc(.6rem + env(safe-area-inset-bottom))}
-nav button{background:none;color:var(--fg)}
-nav button[aria-pressed=true]{background:#2b3054;color:var(--main)}
+#dots{flex:none;width:3rem;padding:0;background:var(--card);color:var(--fg);font-size:1.6rem}
+#menu{position:fixed;inset:5rem max(.9rem,calc(50vw - 16rem)) auto auto;margin:0;width:13rem;padding:.5rem;border:0;border-radius:22px;background:var(--card);color:var(--fg);box-shadow:0 16px 40px #1c153344}
+#menu button{width:100%}
+.panel{background:var(--card);border-radius:28px;margin-bottom:.9rem;padding:1rem;box-shadow:0 10px 28px #43227f1f}
+.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem}
+.live{background:var(--bg);padding:.3rem .8rem;border-radius:99px;font-weight:700;font-size:.9rem}
+.live::before{content:"●";color:#a39bb5;margin-right:.4rem}
+.on .live::before{color:#2fa84f}
+.cam{position:relative;height:22rem;max-height:52dvh;border-radius:20px;overflow:hidden;background:#2a2533}
+video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#guide{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;color:#fff;font-size:4.5rem}
+#status{position:absolute;bottom:.7rem;left:50%;translate:-50%;margin:0;width:max-content;max-width:92%;text-align:center;background:#1c1533d9;color:#fff;padding:.35rem .9rem;border-radius:99px;font-size:.9rem}
+#start{width:100%;margin-top:.9rem}
+.on #start,.on #guide{display:none}
+#talk{background:var(--soft)}
+#text{min-height:2.6rem;max-height:6rem;overflow-y:auto;font-size:2rem;font-weight:800;margin-top:.3rem}
+#text:empty::before{content:"Show a sign to begin";font-size:1.05rem;font-weight:400;opacity:.6}
+.row{display:flex;gap:.5rem;margin-top:.7rem}
+#talk .alt{background:var(--card)}
+.chips,#list{display:flex;flex-wrap:wrap;gap:.5rem;margin:.8rem 0 0}
+.chips span{background:var(--soft);padding:.5rem 1rem;border-radius:99px;font-weight:600}
+.chips:empty::before{content:"Words you sign will collect here.";opacity:.6}
+#list button{flex:none;min-height:2.5rem;background:var(--soft);color:var(--fg);box-shadow:none}
+#bar{position:fixed;bottom:calc(.7rem + env(safe-area-inset-bottom));left:50%;translate:-50%;width:min(32rem,92%);display:flex;gap:.4rem;padding:.45rem;background:var(--card);border-radius:99px;box-shadow:0 10px 30px #1c153333}
 </style>
 </head>
 <body>
-<header>🤟 SignSpeak</header>
-<div class="cam"><video id="cam" autoplay playsinline muted></video><p id="status" role="status">Loading…</p></div>
-<div class="panel" id="talk"><div id="text" aria-live="polite"></div>
-<div class="row"><button id="speak">🔊 Speak</button><button id="clear" class="alt">Clear</button></div></div>
-<div class="panel" id="teach" hidden>
+<header><div><h1><b>Sign</b> to<br>Text Converter</h1><p>Show a sign, get the text and speech</p></div>
+<button id="dots" popovertarget="menu" aria-label="Menu">⋮</button>
+<nav id="menu" popover><button id="t2" class="alt">✋ Teach a sign</button></nav></header>
+<section class="panel" id="camera"><div class="head"><h2>📷 Sign detection</h2><span class="live">Live</span></div>
+<div class="cam"><video id="cam" autoplay playsinline muted></video><div id="guide">🖐️</div><p id="status" role="status">Loading…</p></div>
+<button id="start" disabled>📷 Start camera</button></section>
+<div id="talk">
+<section class="panel" id="talk-result" style="background:var(--soft)"><h2>Detected result</h2><div id="text" aria-live="polite"></div>
+<div class="row"><button id="speak">🔊 Speak</button><button id="clear" class="alt" style="background:var(--card)">Clear</button></div></section>
+<section class="panel"><h2>🕘 Recognized signs</h2><div class="chips" id="recent"></div></section></div>
+<section class="panel" id="teach" hidden><div class="head"><h2>✋ Teach a sign</h2></div>
 <input id="label" placeholder="Word, e.g. Hello" aria-label="Word for the sign">
 <div class="row"><button id="rec">Record</button><button id="reset" class="alt">Delete all</button></div>
-<div class="row"><button id="add" class="alt">📷 Add photos</button></div>
+<div class="row"><button id="add" class="alt">🖼️ Add photos</button></div>
 <div class="row"><button id="auto" class="alt">☁️ Turn on auto-save for all phones</button></div>
 <input id="photos" type="file" accept="image/*" multiple hidden>
-<p id="list"></p></div>
-<nav><button id="t1" aria-pressed="true">💬 Translate</button><button id="t2" aria-pressed="false">✋ Teach</button></nav>
+<p id="list"></p></section>
+<section class="panel" id="about" hidden><h2>📖 How to use</h2><p>Tap <b>Start camera</b> and show a moving sign.</p><p>To add your own words, tap <b>⋮</b> and choose <b>Teach a sign</b>.</p></section>
+<nav id="bar"><button id="t1">🏠 Home</button><button id="t3" class="alt">📖 About</button></nav>
 <script>
-function tab(teach){
-  document.getElementById("talk").hidden = teach;
-  document.getElementById("teach").hidden = !teach;
-  document.getElementById("t1").setAttribute("aria-pressed", !teach);
-  document.getElementById("t2").setAttribute("aria-pressed", teach);
+const el = id => document.getElementById(id);
+function tab(name){
+  for(const v of ["talk","teach","about"]) el(v).hidden = v !== name;
+  el("camera").hidden = name === "about";
+  el("t1").classList.toggle("alt", name !== "talk");
+  el("t3").classList.toggle("alt", name !== "about");
+  scrollTo(0,0);
 }
-document.getElementById("t1").onclick = () => tab(false);
-document.getElementById("t2").onclick = () => tab(true);
+el("t1").onclick = () => tab("talk");
+el("t3").onclick = () => tab("about");
+el("t2").onclick = () => { tab("teach"); el("menu").hidePopover(); };
+el("rec").addEventListener("click", () => el("camera").scrollIntoView({behavior:"smooth"}));
+new MutationObserver(() => el("recent").replaceChildren(...[...new Set(el("text").textContent.trim().split(" ").filter(Boolean))].map(w => Object.assign(document.createElement("span"), {textContent:w})))).observe(el("text"), {childList:true});
 </script>
 
 <script type="module">
@@ -281,8 +312,12 @@ try{
     e.target.value = "";
   };
   const cam = $("cam");
+  $("status").textContent = "Ready. Tap Start camera.";
+  $("start").disabled = false;
+  await new Promise(go => $("start").onclick = go);
   cam.srcObject = await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}});
   await cam.play();
+  $("camera").classList.add("on");
   (function loop(){
     const points = model.detectForVideo(cam, performance.now()).landmarks[0];
     const now = performance.now();
