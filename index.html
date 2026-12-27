@@ -101,7 +101,7 @@ function features(raw, w, h){
 // A movement starts when the hand changes and ends after it rests for REST ms.
 // REST is long enough that a short pause in the middle (a held fist) does not end it.
 const STEPS = 24, REST = 1000, MAX = 5000;
-let buffer = [], move = null, lastMoved = 0, restFrom = 0, answered = false, capture = null;
+let buffer = [], move = null, lastMoved = 0, restFrom = 0, appeared = 0, capture = null;
 function frameOf(points, w, h){
   return {t:performance.now(), f:features(points, w, h), x:points[0].x*w, y:points[0].y*h,
     size:Math.hypot((points[9].x-points[0].x)*w, (points[9].y-points[0].y)*h) || 1};
@@ -111,48 +111,39 @@ const changed = (a,b) => Math.hypot(...a.f.map((v,i) => v-b.f[i])) > .4 || Math.
 // Feed every camera frame here (null = no hand). finish() runs once per sign.
 function track(q, now){
   if(q){
+    if(!buffer.length) appeared = now;
     buffer.push(q);
     while(now - buffer[0].t > 1000) buffer.shift();
     const before = buffer.findLast(o => now - o.t >= 200);
     const moving = before && changed(q, before);
     if(!before) restFrom = now;
-    if(moving){
+    // ignore the movement of bringing your hand into view
+    if(moving && now - appeared < 800) restFrom = now;
+    else if(moving){
       if(!move) move = buffer.filter(o => now - o.t <= 400);
       else move.push(q);
       lastMoved = restFrom = now;
-      answered = true;
     }else if(move) move.push(q);
   }
   const lost = !q && buffer.length && now - buffer.at(-1).t > 500;
   if(move && (now - lastMoved > REST || lost || now - move[0].t > MAX)){
     const frames = move.filter(o => o.t <= lastMoved + 200);
     move = null;
-    if(frames.length >= 6) finish(frames, true);
-  }else if(!move && !answered && q && now - restFrom > REST && buffer.length > 5){
-    answered = true;
-    finish(buffer.slice(), false);
+    if(frames.length >= 6) finish(frames);
   }
-  if(lost){ buffer = []; answered = false; }
+  if(lost) buffer = [];
 }
 
-function finish(frames, moving){
+// How far a movement gets from its starting position and finger shape
+const amount = s => Math.max(...s.map(q => gap(q, s[0])));
+function finish(frames){
   const seq = sequence(frames);
-  if(capture){ capture(seq, moving); return; }
+  if(amount(seq) < .7) return; // only a small shake
+  if(capture){ capture(seq); return; }
   if(busy) return;
-  const word = predict(seq, moving);
+  const word = predict(seq);
   if(word){ $("text").textContent += word + " "; say(word); }
 }
-
-function sequence(frames){
-  const size = frames.reduce((a,q) => a+q.size, 0) / frames.length;
-  const first = frames[0], t0 = first.t, len = frames.at(-1).t - t0;
-  return Array.from({length:STEPS}, (_,i) => {
-    const t = t0 + len*i/(STEPS-1);
-    const q = frames.find(q => q.t >= t) || frames.at(-1);
-    return [...q.f, (q.x-first.x)/size, (q.y-first.y)/size].map(v => Math.round(v*1000)/1000);
-  });
-}
-const gap = (a,b) => { let t = 0; for(let i = 0; i < 65; i++) t += (a[i]-b[i])**2; return Math.sqrt(t); };
 
 // Time warping: the same movement done a bit faster or slower still matches
 function warp(a, b){
@@ -165,11 +156,11 @@ function warp(a, b){
   return prev[STEPS] / STEPS;
 }
 
-// Nearest neighbours. Old still samples (f) only count while the hand is still.
-function predict(seq, moving){
-  const now = [...seq.at(-1).slice(0,63), 0, 0];
-  const near = all().filter(d => d.m || (d.f && !moving))
-    .map(d => ({l:d.l, d:d.m ? warp(seq, d.m) : gap(now, [...d.f, 0, 0])}))
+// Nearest neighbours, using recorded movements only
+function predict(seq){
+  const size = amount(seq);
+  const near = all().filter(d => d.m && size > .6*amount(d.m))
+    .map(d => ({l:d.l, d:warp(seq, d.m)}))
     .sort((a,b) => a.d-b.d).slice(0,5);
   if(!near.length || near[0].d > 1.2) return "";
   const votes = {};
@@ -188,17 +179,15 @@ $("rec").onclick = async () => {
   busy = true;
   $("label").blur();
   for(let i = 3; i > 0; i--){ b.textContent = `Show sign… ${i}`; await wait(1000); }
-  let n = 0, moved = null;
+  let n = 0;
   for(let i = 1; i <= 10; i++){
     b.textContent = `Hold still ${i}/10`;
     for(let k = 0; k < 60 && !(hand && !move && performance.now() - restFrom > 500); k++) await wait(100);
     if(!hand) break;
-    answered = true;
     b.textContent = `Do the sign ${i}/10`;
     const got = await new Promise(done => {
-      // the first sample decides whether this word is a movement or a still pose
-      const stop = setTimeout(() => done(moved || !hand ? null : sequence(buffer)), moved ? 8000 : 4000);
-      capture = (seq, moving) => { if(moving){ moved = true; clearTimeout(stop); done(seq); } };
+      const stop = setTimeout(() => done(null), 8000);
+      capture = seq => { clearTimeout(stop); done(seq); };
     });
     capture = null;
     if(got){ data.push({l, m:got}); n++; }
