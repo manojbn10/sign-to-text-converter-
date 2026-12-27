@@ -39,7 +39,7 @@ nav button[aria-pressed=true]{background:#2b3054;color:var(--main)}
 <input id="label" placeholder="Word, e.g. Hello" aria-label="Word for the sign">
 <div class="row"><button id="rec">Record</button><button id="reset" class="alt">Delete all</button></div>
 <div class="row"><button id="add" class="alt">📷 Add photos</button></div>
-<div class="row"><button id="export" class="alt">⬇️ Save signs for all phones</button></div>
+<div class="row"><button id="auto" class="alt">☁️ Turn on auto-save for all phones</button></div>
 <input id="photos" type="file" accept="image/*" multiple hidden>
 <p id="list"></p></div>
 <nav><button id="t1" aria-pressed="true">💬 Translate</button><button id="t2" aria-pressed="false">✋ Teach</button></nav>
@@ -70,7 +70,35 @@ function save(){
   try{
     localStorage.setItem("signs2", JSON.stringify(data));
     localStorage.setItem("gone2", JSON.stringify(gone));
+    publish();
   }catch(e){ $("status").textContent = "Phone storage is full. Delete some words."; }
+}
+// Writes signs.json into the GitHub repo of this website. The token stays on this phone only.
+let queue = Promise.resolve();
+const publish = () => queue = queue.then(upload).catch(e => { $("auto").textContent = "⚠️ Not uploaded: " + e.message; });
+async function upload(){
+  const token = localStorage.getItem("token");
+  if(!token){ $("auto").textContent = "☁️ Turn on auto-save for all phones"; return; }
+  $("auto").textContent = "Uploading…";
+  const owner = location.hostname.split(".")[0], repo = location.pathname.split("/")[1];
+  const url = `https://api.github.com/repos/${owner}/${repo}/contents/signs.json`;
+  const headers = {Authorization:"Bearer " + token, Accept:"application/vnd.github+json"};
+  const info = await fetch(url, {headers, cache:"no-store"});
+  let sha, remote = [];
+  if(info.ok){
+    sha = (await info.json()).sha;
+    const raw = await fetch(url, {headers:{...headers, Accept:"application/vnd.github.raw+json"}, cache:"no-store"});
+    if(!raw.ok) throw Error("could not read saved signs");
+    remote = await raw.json();
+  }else if(info.status !== 404) throw Error("GitHub error " + info.status);
+  shared = remote;
+  const bytes = new TextEncoder().encode(JSON.stringify(all()));
+  let bin = "";
+  for(const x of bytes) bin += String.fromCharCode(x);
+  const res = await fetch(url, {method:"PUT", headers, body:JSON.stringify({message:"Update signs", content:btoa(bin), sha})});
+  if(!res.ok) throw Error("GitHub error " + res.status);
+  $("auto").textContent = "✓ Saved for all phones";
+  showList();
 }
 function showList(){
   const n = {};
@@ -133,6 +161,17 @@ function track(q, now){
   }
   if(lost) buffer = [];
 }
+
+// Turn a movement into STEPS evenly spaced points: finger shape plus how far the wrist moved
+function sequence(frames){
+  const a = frames[0];
+  return Array.from({length:STEPS}, (_, i) => {
+    const q = frames[Math.round(i*(frames.length-1)/(STEPS-1))];
+    return [...q.f, (q.x-a.x)/a.size, (q.y-a.y)/a.size].map(v => Math.round(v*1000)/1000);
+  });
+}
+// Difference between two points of a movement
+const gap = (a,b) => Math.hypot(...a.map((v,i) => v-b[i]));
 
 // How far a movement gets from its starting position and finger shape
 const amount = s => Math.max(...s.map(q => gap(q, s[0])));
@@ -205,11 +244,11 @@ $("speak").onclick = () => say($("text").textContent);
 showList();
 fetch("signs.json", {cache:"no-store"}).then(r => r.ok ? r.json() : [])
   .then(j => { shared = j; showList(); }).catch(() => {});
-$("export").onclick = () => {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(all())], {type:"application/json"}));
-  a.download = "signs.json";
-  a.click();
+$("auto").onclick = () => {
+  const t = prompt("Paste your GitHub token (leave empty to turn off)");
+  if(t === null) return;
+  try{ localStorage.setItem("token", t.trim()); }catch(e){}
+  publish();
 };
 
 try{
