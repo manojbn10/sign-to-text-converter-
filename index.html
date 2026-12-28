@@ -93,10 +93,13 @@ let data = JSON.parse(localStorage.getItem("signs2") || "[]");
 data = data.filter(d => !d.s); // drop fixed-length samples from the last version
 let hand = null;
 
-// signs.json on the website is shared by every phone; words taught here override it
+// signs.json on the website is shared by every phone; samples taught here are added to it
 let shared = [];
 let gone = JSON.parse(localStorage.getItem("gone2") || "[]");
-const all = () => [...shared.filter(x => !gone.includes(x.l) && !data.some(d => d.l === x.l)), ...data];
+const all = () => {
+  const list = [...shared.filter(x => !gone.includes(x.l)), ...data];
+  return [...new Map(list.map(x => [JSON.stringify(x), x])).values()]; // same sample only once
+};
 function save(){
   try{
     localStorage.setItem("signs2", JSON.stringify(data));
@@ -128,6 +131,7 @@ async function upload(){
   for(const x of bytes) bin += String.fromCharCode(x);
   const res = await fetch(url, {method:"PUT", headers, body:JSON.stringify({message:"Update signs", content:btoa(bin), sha})});
   if(!res.ok) throw Error("GitHub error " + res.status);
+  gone = []; localStorage.setItem("gone2", "[]"); // deletions are now on the website
   $("auto").textContent = "✓ Saved for all phones";
   showList();
 }
